@@ -16,7 +16,7 @@ contents:
 overrides:
   deb:
     depends:
-      - libc6
+      - libc6 (>= 2.39)
       - libgtk-4-1
       - libgstreamer1.0-0
       - gstreamer1.0-plugins-base

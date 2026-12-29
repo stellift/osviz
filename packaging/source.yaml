@@ -15,7 +15,7 @@ contents:
     dst: /usr/share/licenses/osviz-source/LICENSE
 overrides:
   deb:
-    depends: [libc6, libwayland-client0, libxkbcommon0]
+    depends: ["libc6 (>= 2.39)", libwayland-client0, libxkbcommon0]
   rpm:
     depends:
       - libwayland-client.so.0()(64bit)
