@@ -1,4 +1,4 @@
-# osviz
+# ![osviz](assets/logo.png)
 
 Drag a window from one Linux PC to another PC's screen. Mouse, keyboard and clipboard work there too, over SSH.
 
