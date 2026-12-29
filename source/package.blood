@@ -1,0 +1,26 @@
+Package {
+    name: "source"
+    entry: "source.main"
+    deps: [Dep { name: "protocol" }]
+    ffi: Ffi {
+        symbols: ["io_*", "desktop_*", "input_*", "capture_*", "clipboard_*", "demo_*"]
+        common: Link {
+            c_sources: [
+                "native/io.c",
+                "native/desktop.c",
+                "native/input.c",
+                "native/capture.c",
+                "native/clipboard.c",
+                "native/encoder.c",
+                "native/demo.c",
+                "native/protocols/ext-data-control-v1.c",
+                "native/protocols/virtual-keyboard-unstable-v1.c",
+                "native/protocols/wlr-screencopy-unstable-v1.c",
+                "native/protocols/wlr-virtual-pointer-unstable-v1.c",
+            ]
+            include_dirs: ["native", "native/protocols", "native/vendor"]
+            c_flags: ["-O3"]
+            libs: ["wayland-client", "xkbcommon"]
+        }
+    }
+}
