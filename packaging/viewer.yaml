@@ -7,7 +7,7 @@ maintainer: Stellift <stellift@users.noreply.github.com>
 vendor: Stellift
 homepage: https://github.com/stellift/osviz
 license: WTFPL
-description: Show and control windows sent by osviz-source
+description: Show and control the monitor shared by osviz-source
 contents:
   - src: build/osviz-viewer
     dst: /usr/bin/osviz-viewer

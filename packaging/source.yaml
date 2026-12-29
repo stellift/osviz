@@ -7,7 +7,7 @@ maintainer: Stellift <stellift@users.noreply.github.com>
 vendor: Stellift
 homepage: https://github.com/stellift/osviz
 license: WTFPL
-description: Send running Hyprland windows to another machine
+description: Use another machine as an extra monitor
 contents:
   - src: build/osviz-source
     dst: /usr/bin/osviz-source
@@ -15,10 +15,12 @@ contents:
     dst: /usr/share/licenses/osviz-source/LICENSE
 overrides:
   deb:
-    depends: ["libc6 (>= 2.39)", libwayland-client0, libxkbcommon0]
+    depends: ["libc6 (>= 2.39)", libglib2.0-0t64, libwayland-client0, libxkbcommon0]
+    recommends: [libpipewire-0.3-0t64]
   rpm:
     depends:
+      - libgio-2.0.so.0()(64bit)
       - libwayland-client.so.0()(64bit)
       - libxkbcommon.so.0()(64bit)
   archlinux:
-    depends: [glibc, wayland, libxkbcommon]
+    depends: [glibc, glib2, wayland, libxkbcommon]
