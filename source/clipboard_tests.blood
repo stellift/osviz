@@ -1,0 +1,13 @@
+namespace source
+
+test "text wins over its picture and pictures are kept as PNG" {
+    assert choose("text/html\nimage/png\ntext/plain\n") == .Some(Choice { format: .Text, mime_type: "text/plain" })
+    assert choose("text/plain\ntext/plain;charset=utf-8\n") == .Some(Choice { format: .Text, mime_type: "text/plain;charset=utf-8" })
+    assert choose("text/html\nimage/png\n") == .Some(Choice { format: .Png, mime_type: "image/png" })
+    assert choose("image/jpeg\n").is_none()
+    assert choose("").is_none()
+}
+
+test "passwords never leave the machine" {
+    assert choose("text/plain\nx-kde-passwordManagerHint\n").is_none()
+}
