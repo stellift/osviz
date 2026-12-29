@@ -1,0 +1,5 @@
+.blood/
+build/
+source/native/protocols/*.c
+source/native/protocols/*.h
+viewer/native/system/
