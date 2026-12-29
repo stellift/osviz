@@ -21,11 +21,7 @@
 
 ---
 
-osviz adds your other PC as an extra monitor. Windows you drag there keep running on the first PC, and you use them with the mouse and keyboard of the second. Clipboard works both ways, images included.
-
-It all goes through SSH. No audio yet.
-
-This is an early version and it has bugs.
+osviz adds your other PC as an extra monitor over SSH, so the windows you drag there keep running on the first PC while you use them with the mouse and keyboard of the second, and the clipboard works both ways, including images. It's still an early version, so there's no audio and you will probably run into bugs.
 
 ## Install
 
@@ -34,7 +30,7 @@ This is an early version and it has bugs.
 | Runs the apps, accepts SSH | `osviz-source` |
 | Shows the windows | `osviz-viewer` |
 
-Download the package from [releases](https://github.com/stellift/osviz/releases/latest) and install it:
+Both PCs need to be x86-64 with glibc and AVX2, and the packages are on the [releases page](https://github.com/stellift/osviz/releases/latest), one for each PC:
 
 ```sh
 sudo pacman -U ./osviz-*.pkg.tar.zst   # Arch
@@ -51,11 +47,9 @@ curl -fsSLO https://github.com/stellift/osviz/releases/latest/download/install.s
 sh install.sh source   # or viewer
 ```
 
-Installs to `/usr/local/bin` and lists any missing libraries. To remove: `sh install.sh uninstall`.
+The script installs to `/usr/local/bin` and lists any missing libraries, and `sh install.sh uninstall` removes everything.
 
 </details>
-
-x86-64 only. Needs glibc and a CPU with AVX2.
 
 ## Use
 
@@ -65,13 +59,11 @@ On the PC that will show the windows:
 osviz-viewer ssh HOST osviz-source
 ```
 
-This opens a window with the new monitor in it. On `HOST`, drag something past the edge of the screen.
-
-<kbd>F11</kbd> toggles fullscreen. When you close the viewer, the monitor is removed and the windows go back to `HOST`.
+This opens a window with the new monitor in it, and from then on anything you drag past the edge of the screen on `HOST` shows up there. You can press <kbd>F11</kbd> for fullscreen, and when you close the viewer the monitor is removed and the windows go back to `HOST`.
 
 ## Where it runs
 
-`osviz-viewer` runs on any desktop with GTK 4 and GStreamer. `osviz-source` needs Wayland and one of these:
+`osviz-viewer` runs on any desktop with GTK 4 and GStreamer, while `osviz-source` needs Wayland and one of these:
 
 | Desktop | Uses | Tested |
 | :-- | :-- | :-- |
@@ -80,18 +72,18 @@ This opens a window with the new monitor in it. On `HOST`, drag something past t
 | Hyprland | wlroots protocols | not on a real session |
 | KDE, others | desktop portal, if it offers virtual monitors | no |
 
-The portal asks for permission on the source PC the first time. If you try it on KDE or Hyprland, please [open an issue](https://github.com/stellift/osviz/issues) and say if it worked.
+On desktops that use the portal, the source PC asks for permission the first time you connect, and if you try osviz on KDE or Hyprland please [open an issue](https://github.com/stellift/osviz/issues) saying if it worked.
 
 ## Build
 
-Written in [Blood](https://github.com/anomalyco/blood) and C. You need Blood 0.0.22, Clang, pkg-config, wayland-scanner and the headers for GTK 4, GStreamer, PipeWire, Wayland and xkbcommon.
+osviz is written in [Blood](https://github.com/anomalyco/blood) and C, and to build it you need Blood 0.0.22, Clang, pkg-config, wayland-scanner and the headers for GTK 4, GStreamer, PipeWire, Wayland and xkbcommon.
 
 ```sh
 make
 build/osviz-viewer build/osviz-source demo
 ```
 
-The demo runs on a single PC.
+The second command opens a demo that runs on a single PC.
 
 ## License
 
