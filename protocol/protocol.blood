@@ -1,0 +1,137 @@
+namespace protocol
+
+pub const HEADER_SIZE: u64 = 5
+pub const MAX_BODY_SIZE: u64 = MAX_CLIPBOARD_SIZE + 1
+
+@derive(Eq)
+pub enum Message {
+    Open { width: u32, height: u32, title: str },
+    Video { bytes: Vec<u8> },
+    Closed,
+    Move { x: i32, y: i32 },
+    Button { code: i32, pressed: bool },
+    Scroll { dx: i32, dy: i32 },
+    Key { code: i32, pressed: bool },
+    ReleaseInputs,
+    GiveBack,
+    Clipboard { content: ClipboardContent },
+}
+
+@derive(Copy, Show)
+pub enum ProtocolError {
+    BodyTooLarge { size: u64 },
+    BodyTruncated { size: u64 },
+    UnknownTag { tag: u8 },
+    InvalidTitle,
+    UnknownClipboardFormat { tag: u8 },
+}
+
+pub struct Decoder { pending: Vec<u8> }
+
+pub fn Decoder.new() -> Decoder { Decoder { pending: [] } }
+
+pub fn Decoder.feed(mut d: Decoder, bytes: [u8]) {
+    for b in bytes { d.pending.push(b) }
+}
+
+pub fn Decoder.next(mut d: Decoder) -> Option<Message> fails { ProtocolError } {
+    if d.pending.len() < HEADER_SIZE { return .None }
+    let size = read_u32(d.pending, 1).to_u64()
+    if size > MAX_BODY_SIZE { fail .BodyTooLarge { size } }
+    let end = HEADER_SIZE + size
+    if d.pending.len() < end { return .None }
+    let message = decode_body(d.pending[0], d.pending.view_of()[HEADER_SIZE..end])?
+    d.pending = d.pending.view_of()[end..d.pending.len()].to_vec()
+    .Some(message)
+}
+
+pub fn encode_video(bytes: [u8]) -> std.bytes.Bytes { frame(2, bytes) }
+
+pub fn encode(message: Message) -> std.bytes.Bytes {
+    match message {
+        .Open { width, height, title } => frame(1, open_body(width, height, title)),
+        .Video { bytes } => encode_video(bytes),
+        .Closed => frame(3, []),
+        .Move { x, y } => frame(10, pair_body(x, y)),
+        .Button { code, pressed } => frame(11, pair_body(code, flag(pressed))),
+        .Scroll { dx, dy } => frame(12, pair_body(dx, dy)),
+        .Key { code, pressed } => frame(13, pair_body(code, flag(pressed))),
+        .ReleaseInputs => frame(14, []),
+        .GiveBack => frame(15, []),
+        .Clipboard { content } => frame(20, clipboard_body(content)),
+    }
+}
+
+fn frame(tag: u8, body: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(HEADER_SIZE + body.len())
+    out.push_byte(tag)
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body)
+    out
+}
+
+fn open_body(width: u32, height: u32, title: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(width)
+    out.push_u32_le(height)
+    out.push_str(title)
+    out
+}
+
+fn pair_body(first: i32, second: i32) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(first.to_u32())
+    out.push_u32_le(second.to_u32())
+    out
+}
+
+fn clipboard_body(content: ClipboardContent) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(content.bytes.len() + 1)
+    out.push_byte(content.format.tag())
+    out.push_bytes(content.bytes)
+    out
+}
+
+fn flag(on: bool) -> i32 { if on { 1 } else { 0 } }
+
+fn decode_body(tag: u8, body: [u8]) -> Message fails { ProtocolError } {
+    if tag == 1 { return decode_open(body)? }
+    if tag == 2 { return .Video { bytes: body.to_vec() } }
+    if tag == 3 { return .Closed }
+    if tag == 14 { return .ReleaseInputs }
+    if tag == 15 { return .GiveBack }
+    if tag == 20 { return decode_clipboard(body)? }
+    if tag < 10 || tag > 13 { fail .UnknownTag { tag } }
+    require_size(body, 8)?
+    let first = read_u32(body, 0).to_i32()
+    let second = read_u32(body, 4).to_i32()
+    if tag == 10 { return .Move { x: first, y: second } }
+    if tag == 11 { return .Button { code: first, pressed: second != 0 } }
+    if tag == 12 { return .Scroll { dx: first, dy: second } }
+    .Key { code: first, pressed: second != 0 }
+}
+
+fn decode_open(body: [u8]) -> Message fails { ProtocolError } {
+    require_size(body, 8)?
+    let title = try { std.text.from_utf8_slice(body[8..body.len()])? } catch {
+        std.Malformed { .. } => fail .InvalidTitle
+    }
+    .Open { width: read_u32(body, 0), height: read_u32(body, 4), title }
+}
+
+fn decode_clipboard(body: [u8]) -> Message fails { ProtocolError } {
+    require_size(body, 1)?
+    let .Some(format) = ClipboardFormat.from_tag(body[0]) else { fail .UnknownClipboardFormat { tag: body[0] } }
+    .Clipboard { content: ClipboardContent { format, bytes: body[1..body.len()].to_vec() } }
+}
+
+fn require_size(body: [u8], minimum: u64) fails { ProtocolError } {
+    if body.len() < minimum { fail .BodyTruncated { size: body.len() } }
+}
+
+fn read_u32(bytes: [u8], at: u64) -> u32 {
+    bytes[at].to_u32()
+        + bytes[at + 1].to_u32() * 256
+        + bytes[at + 2].to_u32() * 65536
+        + bytes[at + 3].to_u32() * 16777216
+}

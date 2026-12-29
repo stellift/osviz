@@ -1,0 +1,55 @@
+namespace protocol
+
+fn round_trips(message: Message) -> bool fails { ProtocolError } {
+    let decoder = Decoder.new()
+    decoder.feed(encode(message))
+    let .Some(decoded) = decoder.next()? else { return false }
+    decoded == message
+}
+
+test "every message survives a round trip" {
+    assert round_trips(.Open { width: 1280, height: 800, title: "Olá, foot" })?
+    assert round_trips(.Video { bytes: [0, 0, 1, 255] })?
+    assert round_trips(.Closed)?
+    assert round_trips(.Move { x: 65535, y: 0 })?
+    assert round_trips(.Button { code: 272, pressed: true })?
+    assert round_trips(.Scroll { dx: -256, dy: 3840 })?
+    assert round_trips(.Key { code: 30, pressed: false })?
+    assert round_trips(.ReleaseInputs)?
+    assert round_trips(.GiveBack)?
+    assert round_trips(.Clipboard { content: ClipboardContent { format: .Text, bytes: [195, 161] } })?
+    assert round_trips(.Clipboard { content: ClipboardContent { format: .Png, bytes: [137, 80, 78, 71] } })?
+}
+
+test "a message split into single bytes is only returned when complete" {
+    let bytes = encode_video([1, 2, 3])
+    let decoder = Decoder.new()
+    let last = bytes.len() - 1
+    for i in 0..last {
+        decoder.feed(bytes.view_of()[i..i + 1])
+        assert decoder.next()?.is_none()
+    }
+    decoder.feed(bytes.view_of()[last..last + 1])
+    assert decoder.next()?.is_some()
+}
+
+test "joined messages keep their order" {
+    let decoder = Decoder.new()
+    decoder.feed(encode(.GiveBack))
+    decoder.feed(encode(.Closed))
+    assert decoder.next()? == .Some(.GiveBack)
+    assert decoder.next()? == .Some(.Closed)
+    assert decoder.next()?.is_none()
+}
+
+test "corrupt input is refused" {
+    let oversized = Decoder.new()
+    oversized.feed([2, 255, 255, 255, 255])
+    assert (try oversized.next()).is_err()
+    let unknown = Decoder.new()
+    unknown.feed([99, 0, 0, 0, 0])
+    assert (try unknown.next()).is_err()
+    let truncated = Decoder.new()
+    truncated.feed([10, 1, 0, 0, 0, 7])
+    assert (try truncated.next()).is_err()
+}
