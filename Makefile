@@ -1,7 +1,9 @@
 BLOOD ?= blood
 VERSION ?= 0.0.0
 ARCHIVE := osviz-v$(VERSION)-linux-x86_64.tar.gz
-SYSTEM_HEADERS := viewer/native/system
+VIEWER_HEADERS := viewer/native/system
+SOURCE_HEADERS := source/native/system
+PIPEWIRE_INCLUDES ?= $(shell pkg-config --variable=includedir libpipewire-0.3)
 PROTOCOLS := $(wildcard source/native/protocols/*.xml)
 GENERATED := $(PROTOCOLS:.xml=.c) $(PROTOCOLS:.xml=.h)
 
@@ -31,9 +33,11 @@ viewer: $(GENERATED) headers
 	wayland-scanner client-header $< $@
 
 headers:
-	mkdir -p $(SYSTEM_HEADERS)/glib $(SYSTEM_HEADERS)/graphene
-	cp -u $$(pkg-config --variable=libdir glib-2.0)/glib-2.0/include/*.h $(SYSTEM_HEADERS)/glib/
-	cp -u $$(pkg-config --variable=libdir graphene-1.0)/graphene-1.0/include/*.h $(SYSTEM_HEADERS)/graphene/
+	mkdir -p $(VIEWER_HEADERS)/glib $(VIEWER_HEADERS)/graphene $(SOURCE_HEADERS)/glib
+	cp -u $$(pkg-config --variable=libdir glib-2.0)/glib-2.0/include/*.h $(VIEWER_HEADERS)/glib/
+	cp -u $$(pkg-config --variable=libdir glib-2.0)/glib-2.0/include/*.h $(SOURCE_HEADERS)/glib/
+	cp -u $$(pkg-config --variable=libdir graphene-1.0)/graphene-1.0/include/*.h $(VIEWER_HEADERS)/graphene/
+	cp -ru $(PIPEWIRE_INCLUDES)/pipewire-0.3 $(PIPEWIRE_INCLUDES)/spa-0.2 $(SOURCE_HEADERS)/
 
 packages:
 	rm -rf dist

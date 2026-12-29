@@ -7,9 +7,10 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "desktop.h"
+#include "host.h"
 #include "virtual-keyboard-unstable-v1.h"
 #include "wlr-virtual-pointer-unstable-v1.h"
+#include "wlroots.h"
 
 struct xkb_context;
 struct xkb_keymap;
@@ -33,8 +34,6 @@ enum {
     XKB_MODS_LOCKED = 4,
     XKB_LAYOUT_EFFECTIVE = 128,
     EVDEV_TO_XKB_OFFSET = 8,
-    MAX_CODE = 768,
-    POINTER_EXTENT = 65535,
 };
 
 static struct {
@@ -44,8 +43,6 @@ static struct {
     struct xkb_context *xkb_context;
     struct xkb_keymap *xkb_keymap;
     struct xkb_state *xkb_state;
-    bool pressed_keys[MAX_CODE];
-    bool pressed_buttons[MAX_CODE];
 } input;
 
 static uint32_t now_ms(void) {
@@ -94,8 +91,6 @@ static const struct wl_keyboard_listener keyboard_listener = {
     .repeat_info = keyboard_repeat,
 };
 
-void input_close(void);
-
 static void load_keymap(void) {
     input.xkb_context = xkb_context_new(0);
     if (desktop.has_keyboard) {
@@ -106,19 +101,13 @@ static void load_keymap(void) {
     if (!input.xkb_state) use_keymap(xkb_keymap_new_from_names(input.xkb_context, NULL, 0));
 }
 
-int32_t input_open(const uint8_t *output_name, size_t len) {
-    struct wl_output *output = desktop_find_output(output_name, len);
-    if (!output) return -1;
+bool input_open(struct wl_output *output) {
     input.pointer = zwlr_virtual_pointer_manager_v1_create_virtual_pointer_with_output(desktop.pointer_manager,
                                                                                     desktop.seat, output);
     input.keyboard = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(desktop.keyboard_manager, desktop.seat);
     load_keymap();
     wl_display_roundtrip(desktop.display);
-    if (wl_display_get_error(desktop.display) || !input.xkb_state) {
-        input_close();
-        return -1;
-    }
-    return 0;
+    return !wl_display_get_error(desktop.display) && input.xkb_state;
 }
 
 static void finish_pointer_frame(void) {
@@ -126,30 +115,24 @@ static void finish_pointer_frame(void) {
     wl_display_flush(desktop.display);
 }
 
-void input_move(int32_t x, int32_t y) {
-    if (!input.pointer || x < 0 || y < 0 || x > POINTER_EXTENT || y > POINTER_EXTENT) return;
+void input_move(int x, int y) {
     zwlr_virtual_pointer_v1_motion_absolute(input.pointer, now_ms(), (uint32_t)x, (uint32_t)y, POINTER_EXTENT,
                                             POINTER_EXTENT);
     finish_pointer_frame();
 }
 
-void input_button(int32_t code, int32_t pressed) {
-    if (!input.pointer || code < 0 || code >= MAX_CODE) return;
-    input.pressed_buttons[code] = pressed;
+void input_button(int code, bool pressed) {
     zwlr_virtual_pointer_v1_button(input.pointer, now_ms(), (uint32_t)code, pressed ? 1 : 0);
     finish_pointer_frame();
 }
 
-void input_scroll(int32_t dx, int32_t dy) {
-    if (!input.pointer) return;
+void input_scroll(int dx, int dy) {
     if (dx) zwlr_virtual_pointer_v1_axis(input.pointer, now_ms(), WL_POINTER_AXIS_HORIZONTAL_SCROLL, dx);
     if (dy) zwlr_virtual_pointer_v1_axis(input.pointer, now_ms(), WL_POINTER_AXIS_VERTICAL_SCROLL, dy);
     finish_pointer_frame();
 }
 
-void input_key(int32_t code, int32_t pressed) {
-    if (!input.keyboard || !input.xkb_state || code < 0 || code >= MAX_CODE) return;
-    input.pressed_keys[code] = pressed;
+void input_key(int code, bool pressed) {
     zwp_virtual_keyboard_v1_key(input.keyboard, now_ms(), (uint32_t)code, pressed ? 1 : 0);
     xkb_state_update_key(input.xkb_state, (uint32_t)code + EVDEV_TO_XKB_OFFSET, pressed ? 1 : 0);
     zwp_virtual_keyboard_v1_modifiers(input.keyboard, xkb_state_serialize_mods(input.xkb_state, XKB_MODS_DEPRESSED),
@@ -159,16 +142,8 @@ void input_key(int32_t code, int32_t pressed) {
     wl_display_flush(desktop.display);
 }
 
-void input_release_all(void) {
-    for (int code = 0; code < MAX_CODE; code++) {
-        if (input.pressed_keys[code]) input_key(code, 0);
-        if (input.pressed_buttons[code]) input_button(code, 0);
-    }
-}
-
 void input_close(void) {
     if (!input.pointer) return;
-    input_release_all();
     zwlr_virtual_pointer_v1_destroy(input.pointer);
     zwp_virtual_keyboard_v1_destroy(input.keyboard);
     if (input.physical_keyboard) wl_keyboard_destroy(input.physical_keyboard);

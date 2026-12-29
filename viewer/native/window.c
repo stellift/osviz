@@ -30,6 +30,8 @@ enum {
     POINTER_EXTENT = 65535,
     SCROLL_STEP = 15 * 256,
     SNAPSHOT_FRAME = 60,
+    DEFAULT_WIDTH = 1920,
+    DEFAULT_HEIGHT = 1080,
 };
 
 static const char PIPELINE[] =
@@ -67,9 +69,23 @@ void viewer_next_event(struct event *out) {
     g_free(event);
 }
 
+static void announce_monitor(void) {
+    GListModel *monitors = gdk_display_get_monitors(gdk_display_get_default());
+    GdkMonitor *monitor = g_list_model_get_item(monitors, 0);
+    if (!monitor) {
+        events_push(EVENT_MONITOR, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+        return;
+    }
+    GdkRectangle geometry;
+    gdk_monitor_get_geometry(monitor, &geometry);
+    events_push(EVENT_MONITOR, geometry.width, geometry.height);
+    g_object_unref(monitor);
+}
+
 int32_t viewer_init(void) {
     if (!gtk_init_check()) return -1;
     gst_init(NULL, NULL);
+    announce_monitor();
     return 0;
 }
 
@@ -109,7 +125,18 @@ static gboolean on_scroll(GtkEventControllerScroll *controller, double dx, doubl
     return TRUE;
 }
 
+static void toggle_fullscreen(void) {
+    if (gtk_window_is_fullscreen(GTK_WINDOW(view.window)))
+        gtk_window_unfullscreen(GTK_WINDOW(view.window));
+    else
+        gtk_window_fullscreen(GTK_WINDOW(view.window));
+}
+
 static gboolean on_key_pressed(GtkEventControllerKey *c, guint symbol, guint code, GdkModifierType m, void *d) {
+    if (symbol == GDK_KEY_F11) {
+        toggle_fullscreen();
+        return TRUE;
+    }
     events_push(EVENT_KEY, (int32_t)code - EVDEV_TO_XKB_OFFSET, 1);
     return TRUE;
 }
@@ -210,11 +237,12 @@ void viewer_close(void) {
     memset(&view, 0, sizeof view);
 }
 
-int32_t viewer_open(int32_t width, int32_t height, const uint8_t *title, size_t title_len) {
+void viewer_open(int32_t width, int32_t height, const uint8_t *title, size_t title_len) {
     viewer_close();
     if (open_pipeline() < 0) {
         viewer_close();
-        return -1;
+        events_push(EVENT_CLOSE_REQUESTED, 0, 0);
+        return;
     }
     char *name = g_strndup((const char *)title, title_len);
     view.window = gtk_window_new();
@@ -225,10 +253,10 @@ int32_t viewer_open(int32_t width, int32_t height, const uint8_t *title, size_t 
     g_signal_connect(view.window, "close-request", G_CALLBACK(on_close), NULL);
     g_signal_connect(view.window, "notify::is-active", G_CALLBACK(on_active_changed), NULL);
     attach_input_controllers();
+    gtk_window_maximize(GTK_WINDOW(view.window));
     gtk_window_present(GTK_WINDOW(view.window));
     gst_element_set_state(view.pipeline, GST_STATE_PLAYING);
     g_free(name);
-    return 0;
 }
 
 void viewer_push_video(const uint8_t *bytes, size_t len) {

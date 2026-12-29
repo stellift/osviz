@@ -10,6 +10,7 @@ enum event_kind {
     EVENT_FOCUS_LOST = 6,
     EVENT_CLOSE_REQUESTED = 7,
     EVENT_CLIPBOARD = 8,
+    EVENT_MONITOR = 9,
 };
 
 struct event {

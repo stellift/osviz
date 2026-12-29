@@ -3,8 +3,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include "desktop.h"
-#include "encoder.h"
+#include "host.h"
+#include "wlroots.h"
 #include "wlr-screencopy-unstable-v1.h"
 
 enum { MAX_CONSECUTIVE_FAILURES = 30 };
@@ -17,13 +17,9 @@ static struct {
     uint32_t format;
     size_t size;
     void *memory;
-    const uint8_t *encoded;
-    int encoded_size;
     int failures;
     bool has_first_frame;
 } capture;
-
-static void request_frame(void);
 
 static void release_buffer(void) {
     if (capture.buffer) wl_buffer_destroy(capture.buffer);
@@ -70,10 +66,6 @@ static void finish_frame(void) {
     capture.frame = NULL;
 }
 
-static void lose_capture(void) {
-    desktop_push_event(EVENT_CAPTURE_LOST, 0, 0);
-}
-
 static void on_buffer(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32_t format, uint32_t width,
                       uint32_t height, uint32_t stride) {
     const struct image *image = &capture.image;
@@ -87,7 +79,7 @@ static void on_buffer(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32
 static void on_buffer_done(void *data, struct zwlr_screencopy_frame_v1 *frame) {
     if (!capture.buffer) {
         finish_frame();
-        lose_capture();
+        host_report_lost();
     } else if (capture.has_first_frame) {
         zwlr_screencopy_frame_v1_copy_with_damage(frame, capture.buffer);
     } else {
@@ -104,18 +96,15 @@ static void on_ready(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32_
     finish_frame();
     capture.failures = 0;
     capture.has_first_frame = true;
-    if (encoder_encode(&capture.image, &capture.encoded, &capture.encoded_size))
-        desktop_push_event(EVENT_FRAME, 0, capture.encoded_size);
-    else
-        lose_capture();
+    host_publish_image(&capture.image);
 }
 
 static void on_failed(void *data, struct zwlr_screencopy_frame_v1 *frame) {
     finish_frame();
     if (++capture.failures > MAX_CONSECUTIVE_FAILURES)
-        lose_capture();
+        host_report_lost();
     else
-        request_frame();
+        capture_request_frame();
 }
 
 static void on_damage(void *data, struct zwlr_screencopy_frame_v1 *f, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {}
@@ -130,29 +119,19 @@ static const struct zwlr_screencopy_frame_v1_listener frame_listener = {
     .buffer_done = on_buffer_done,
 };
 
-static void request_frame(void) {
+void capture_request_frame(void) {
     capture.frame = zwlr_screencopy_manager_v1_capture_output(desktop.screencopy_manager, 0, capture.output);
     zwlr_screencopy_frame_v1_add_listener(capture.frame, &frame_listener, NULL);
 }
 
-int32_t capture_start(const uint8_t *output_name, size_t len) {
-    capture.output = desktop_find_output(output_name, len);
-    if (!capture.output) return -1;
-    request_frame();
-    return 0;
+bool capture_open(struct wl_output *output) {
+    capture.output = output;
+    capture_request_frame();
+    return true;
 }
 
-int32_t capture_take(uint8_t *buffer, size_t len) {
-    if (!capture.encoded || (size_t)capture.encoded_size != len) return -1;
-    memcpy(buffer, capture.encoded, len);
-    capture.encoded = NULL;
-    request_frame();
-    return 0;
-}
-
-void capture_stop(void) {
+void capture_close(void) {
     if (capture.frame) finish_frame();
     release_buffer();
-    encoder_reset();
     memset(&capture, 0, sizeof capture);
 }

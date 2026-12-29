@@ -4,3 +4,4 @@ dist/
 source/native/protocols/*.c
 source/native/protocols/*.h
 viewer/native/system/
+source/native/system/

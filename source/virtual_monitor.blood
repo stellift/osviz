@@ -1,0 +1,142 @@
+namespace source
+
+const HYPRLAND_MONITOR: str = "osviz"
+
+@derive(Show)
+pub struct MonitorError { pub reason: str }
+
+@derive(Eq)
+pub enum Compositor {
+    Hyprland { signature: str },
+    Sway { socket: str },
+}
+
+pub struct VirtualMonitor { compositor: Compositor, pub name: str }
+
+pub fn VirtualMonitor.create(width: i32, height: i32) -> VirtualMonitor needs { Io, std.sys.Env, std.sys.Fs, std.sys.Process } fails { MonitorError } {
+    let .Some(compositor) = running_compositor() else {
+        fail MonitorError { reason: "this desktop offers no way to add a virtual monitor" }
+    }
+    let name = match compositor {
+        .Hyprland { .. } => create_on_hyprland(width, height)?,
+        .Sway { .. } => create_on_sway(width, height)?,
+    }
+    VirtualMonitor { compositor, name }
+}
+
+pub fn VirtualMonitor.remove(m: VirtualMonitor) needs { std.sys.Process } {
+    match m.compositor {
+        .Hyprland { .. } => remove_from_hyprland(m.name),
+        .Sway { .. } => remove_from_sway(m.name),
+    }
+}
+
+pub fn detect_compositor(runtime_directory: str, entries: [str], hyprland_instances: [str]) -> Vec<Compositor> {
+    let found: Vec<Compositor> = []
+    for signature in hyprland_instances { found.push(.Hyprland { signature: signature.clone() }) }
+    for entry in entries {
+        if entry.starts_with("sway-ipc.") && entry.ends_with(".sock") {
+            found.push(.Sway { socket: std.path.join(runtime_directory, entry) })
+        }
+    }
+    found
+}
+
+pub fn sway_outputs(text: str) -> Vec<str> {
+    let names: Vec<str> = []
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(text)
+    let .Some(outputs) = parsed else { return names }
+    for i in 0..outputs.len() {
+        if outputs.at_view(i) is .Some(output) {
+            if output.get_view("name") is .Some(name) { names.push(name.as_str() ?? "") }
+        }
+    }
+    names
+}
+
+pub fn added_name(before: Vec<str>, after: Vec<str>) -> Option<str> {
+    for name in after {
+        if !before.contains(name) { return .Some(name.clone()) }
+    }
+    .None
+}
+
+fn running_compositor() -> Option<Compositor> needs { Io, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let directory = std.sys.Env.var("XDG_RUNTIME_DIR") ?? return .None
+    for compositor in detect_compositor(directory, names_in(directory), names_in(std.path.join(directory, "hypr"))) {
+        if answers(compositor) { return .Some(compositor.clone()) }
+    }
+    .None
+}
+
+fn names_in(directory: str) -> Vec<str> needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(directory) ?? return []
+    let names: Vec<str> = []
+    for entry in entries { names.push(entry.name.clone()) }
+    names
+}
+
+fn answers(compositor: Compositor) -> bool needs { Io, std.sys.Process } {
+    match compositor {
+        .Hyprland { signature } => {
+            Io.set_env("HYPRLAND_INSTANCE_SIGNATURE", signature)
+            run("hyprctl", ["version"]).is_some()
+        },
+        .Sway { socket } => {
+            Io.set_env("SWAYSOCK", socket)
+            run("swaymsg", ["-t", "get_version"]).is_some()
+        },
+    }
+}
+
+fn create_on_hyprland(width: i32, height: i32) -> str needs { std.sys.Process } fails { MonitorError } {
+    let name = HYPRLAND_MONITOR.clone()
+    remove_from_hyprland(name)
+    require(run("hyprctl", ["output", "create", "headless", name.clone()]))?
+    let rule = "hl.monitor({ output = \"$name\", mode = \"${width}x${height}@60\", position = \"auto-right\", scale = 1 })"
+    let legacy_rule = "$name,${width}x${height}@60,auto-right,1"
+    let is_configured = accepts(["eval", rule]) || accepts(["keyword", "monitor", legacy_rule])
+    if !is_configured {
+        remove_from_hyprland(name)
+        fail MonitorError { reason: "Hyprland refused the monitor size" }
+    }
+    name
+}
+
+fn create_on_sway(width: i32, height: i32) -> str needs { std.sys.Process } fails { MonitorError } {
+    let before = sway_outputs(require(run("swaymsg", ["-r", "-t", "get_outputs"]))?)
+    require(run("swaymsg", ["create_output"]))?
+    let after = sway_outputs(require(run("swaymsg", ["-r", "-t", "get_outputs"]))?)
+    let .Some(name) = added_name(before, after) else { fail MonitorError { reason: "Sway did not add a monitor" } }
+    if run("swaymsg", ["--", "output", name.clone(), "mode", "--custom", "${width}x${height}@60Hz"]).is_none() {
+        remove_from_sway(name)
+        fail MonitorError { reason: "Sway refused the monitor size" }
+    }
+    name
+}
+
+fn remove_from_hyprland(name: str) needs { std.sys.Process } {
+    let _ = run("hyprctl", ["output", "remove", name.clone()])
+}
+
+fn remove_from_sway(name: str) needs { std.sys.Process } {
+    let _ = run("swaymsg", ["output", name.clone(), "unplug"])
+}
+
+fn accepts(hyprctl_args: Vec<str>) -> bool needs { std.sys.Process } {
+    (run("hyprctl", hyprctl_args) ?? "").trim() == "ok"
+}
+
+fn require(answer: Option<str>) -> str fails { MonitorError } {
+    let .Some(text) = answer else { fail MonitorError { reason: "the compositor refused to add a monitor" } }
+    text.clone()
+}
+
+fn run(program: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.timeout_ns = 5000000000
+    try { .Some(std.sys.Process.run(command)?.stdout) } catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => .None
+    }
+}

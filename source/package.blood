@@ -3,24 +3,34 @@ Package {
     entry: "source.main"
     deps: [Dep { name: "protocol" }]
     ffi: Ffi {
-        symbols: ["io_*", "desktop_*", "input_*", "capture_*", "clipboard_*", "demo_*"]
+        symbols: ["io_*", "host_*"]
         common: Link {
             c_sources: [
                 "native/io.c",
-                "native/desktop.c",
-                "native/input.c",
-                "native/capture.c",
-                "native/clipboard.c",
+                "native/host.c",
                 "native/encoder.c",
                 "native/demo.c",
+                "native/portal.c",
+                "native/stream.c",
+                "native/wlroots/desktop.c",
+                "native/wlroots/input.c",
+                "native/wlroots/capture.c",
+                "native/wlroots/clipboard.c",
                 "native/protocols/ext-data-control-v1.c",
                 "native/protocols/virtual-keyboard-unstable-v1.c",
                 "native/protocols/wlr-screencopy-unstable-v1.c",
                 "native/protocols/wlr-virtual-pointer-unstable-v1.c",
             ]
-            include_dirs: ["native", "native/protocols", "native/vendor"]
-            c_flags: ["-O3"]
-            libs: ["wayland-client", "xkbcommon"]
+            include_dirs: [
+                "native",
+                "native/protocols",
+                "native/vendor",
+                "native/system/glib",
+                "native/system/pipewire-0.3",
+                "native/system/spa-0.2",
+            ]
+            c_flags: ["-O3", "-I/usr/include/glib-2.0", "-I/usr/include/gio-unix-2.0"]
+            libs: ["wayland-client", "xkbcommon", "gio-2.0", "gobject-2.0", "glib-2.0"]
         }
     }
 }

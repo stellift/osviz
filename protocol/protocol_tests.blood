@@ -16,7 +16,7 @@ test "every message survives a round trip" {
     assert round_trips(.Scroll { dx: -256, dy: 3840 })?
     assert round_trips(.Key { code: 30, pressed: false })?
     assert round_trips(.ReleaseInputs)?
-    assert round_trips(.GiveBack)?
+    assert round_trips(.Connect { width: 2560, height: 1440 })?
     assert round_trips(.Clipboard { content: ClipboardContent { format: .Text, bytes: [195, 161] } })?
     assert round_trips(.Clipboard { content: ClipboardContent { format: .Png, bytes: [137, 80, 78, 71] } })?
 }
@@ -35,9 +35,9 @@ test "a message split into single bytes is only returned when complete" {
 
 test "joined messages keep their order" {
     let decoder = Decoder.new()
-    decoder.feed(encode(.GiveBack))
+    decoder.feed(encode(.ReleaseInputs))
     decoder.feed(encode(.Closed))
-    assert decoder.next()? == .Some(.GiveBack)
+    assert decoder.next()? == .Some(.ReleaseInputs)
     assert decoder.next()? == .Some(.Closed)
     assert decoder.next()?.is_none()
 }

@@ -9,18 +9,6 @@ struct zwp_virtual_keyboard_manager_v1;
 struct zwlr_screencopy_manager_v1;
 struct ext_data_control_manager_v1;
 
-enum event_kind {
-    EVENT_FRAME = 1,
-    EVENT_CAPTURE_LOST = 2,
-    EVENT_CLIPBOARD_OFFER = 3,
-};
-
-struct event {
-    int32_t kind;
-    int32_t first;
-    int32_t second;
-};
-
 struct desktop {
     struct wl_display *display;
     struct wl_registry *registry;
@@ -35,7 +23,20 @@ struct desktop {
 
 extern struct desktop desktop;
 
-struct wl_output *desktop_find_output(const uint8_t *name, size_t len);
-void desktop_push_event(int32_t kind, int32_t first, int32_t second);
+struct wl_output *desktop_find_output(const char *name);
+
+bool capture_open(struct wl_output *output);
+void capture_close(void);
+void capture_request_frame(void);
+
+bool input_open(struct wl_output *output);
+void input_close(void);
+void input_move(int x, int y);
+void input_button(int code, bool pressed);
+void input_scroll(int dx, int dy);
+void input_key(int code, bool pressed);
+
 void clipboard_open(void);
 void clipboard_close(void);
+int clipboard_read(const char *type);
+void clipboard_own(const char *const *types);

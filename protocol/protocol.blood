@@ -13,7 +13,7 @@ pub enum Message {
     Scroll { dx: i32, dy: i32 },
     Key { code: i32, pressed: bool },
     ReleaseInputs,
-    GiveBack,
+    Connect { width: i32, height: i32 },
     Clipboard { content: ClipboardContent },
 }
 
@@ -57,7 +57,7 @@ pub fn encode(message: Message) -> std.bytes.Bytes {
         .Scroll { dx, dy } => frame(12, pair_body(dx, dy)),
         .Key { code, pressed } => frame(13, pair_body(code, flag(pressed))),
         .ReleaseInputs => frame(14, []),
-        .GiveBack => frame(15, []),
+        .Connect { width, height } => frame(15, pair_body(width, height)),
         .Clipboard { content } => frame(20, clipboard_body(content)),
     }
 }
@@ -99,15 +99,15 @@ fn decode_body(tag: u8, body: [u8]) -> Message fails { ProtocolError } {
     if tag == 2 { return .Video { bytes: body.to_vec() } }
     if tag == 3 { return .Closed }
     if tag == 14 { return .ReleaseInputs }
-    if tag == 15 { return .GiveBack }
     if tag == 20 { return decode_clipboard(body)? }
-    if tag < 10 || tag > 13 { fail .UnknownTag { tag } }
+    if tag < 10 || tag > 15 { fail .UnknownTag { tag } }
     require_size(body, 8)?
     let first = read_u32(body, 0).to_i32()
     let second = read_u32(body, 4).to_i32()
     if tag == 10 { return .Move { x: first, y: second } }
     if tag == 11 { return .Button { code: first, pressed: second != 0 } }
     if tag == 12 { return .Scroll { dx: first, dy: second } }
+    if tag == 15 { return .Connect { width: first, height: second } }
     .Key { code: first, pressed: second != 0 }
 }
 

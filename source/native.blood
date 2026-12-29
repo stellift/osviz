@@ -1,8 +1,8 @@
 namespace source
 
 const FRAME: i32 = 1
-const CAPTURE_LOST: i32 = 2
-const CLIPBOARD_OFFER: i32 = 3
+const LOST: i32 = 2
+const CLIPBOARD: i32 = 3
 
 @repr(C) @derive(Copy)
 struct Event { kind: i32, first: i32, second: i32 }
@@ -10,50 +10,28 @@ struct Event { kind: i32, first: i32, second: i32 }
 extern service Io {
     fn ignore_hangups() = "io_ignore_hangups"
     fn set_env(name: [u8], value: [u8]) = "io_set_env"
-    fn open_fifo(path: [u8]) -> i32 = "io_open_fifo"
     fn wait(fds: [i32]) -> u32 = "io_wait"
     fn read(fd: i32, mut buffer: [u8]) -> i64 = "io_read"
     fn write(fd: i32, bytes: [u8]) -> i32 = "io_write"
     fn close(fd: i32) = "io_close"
 }
 
-extern service Desktop {
-    fn connect() -> i32 = "desktop_connect"
-    fn disconnect() = "desktop_disconnect"
-    fn fd() -> i32 = "desktop_fd"
-    fn dispatch() -> i32 = "desktop_dispatch"
-    fn next_event(mut event: Event) -> i32 = "desktop_next_event"
+extern service Host {
+    fn start(kind: i32, width: i32, height: i32, output: [u8]) -> i32 = "host_start"
+    fn stop() = "host_stop"
+    fn fd() -> i32 = "host_fd"
+    fn dispatch() -> i32 = "host_dispatch"
+    fn next_event(mut event: Event) -> i32 = "host_next_event"
+    fn take_frame(mut buffer: [u8]) -> i32 = "host_take_frame"
+    fn move_pointer(x: i32, y: i32) = "host_move"
+    fn button(code: i32, pressed: i32) = "host_button"
+    fn scroll(dx: i32, dy: i32) = "host_scroll"
+    fn key(code: i32, pressed: i32) = "host_key"
+    fn release_inputs() = "host_release_inputs"
+    fn take_clipboard_types(mut buffer: [u8]) -> i32 = "host_take_clipboard_types"
+    fn read_clipboard(mime_type: [u8]) -> i32 = "host_read_clipboard"
+    fn store_clipboard(format: i32, bytes: [u8]) = "host_store_clipboard"
 }
-
-extern service Input {
-    fn open(output_name: [u8]) -> i32 = "input_open"
-    fn move_to(x: i32, y: i32) = "input_move"
-    fn button(code: i32, pressed: i32) = "input_button"
-    fn scroll(dx: i32, dy: i32) = "input_scroll"
-    fn key(code: i32, pressed: i32) = "input_key"
-    fn release_all() = "input_release_all"
-    fn close() = "input_close"
-}
-
-extern service Capture {
-    fn start(output_name: [u8]) -> i32 = "capture_start"
-    fn take(mut buffer: [u8]) -> i32 = "capture_take"
-    fn stop() = "capture_stop"
-}
-
-extern service Clipboard {
-    fn take_types(mut buffer: [u8]) -> i32 = "clipboard_take_types"
-    fn read(mime_type: [u8]) -> i32 = "clipboard_read"
-    fn store(format: i32, bytes: [u8]) = "clipboard_store"
-}
-
-extern service Demo {
-    fn start() -> i32 = "demo_start"
-    fn next_frame(timer: i32) -> i32 = "demo_next_frame"
-    fn take(mut buffer: [u8]) = "demo_take"
-}
-
-bundle Native = { Io, Desktop, Input, Capture, Clipboard, Demo }
 
 fn zeroed(size: u64) -> Vec<u8> {
     let buffer: Vec<u8> = Vec.with_capacity(size)

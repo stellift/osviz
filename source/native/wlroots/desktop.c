@@ -1,14 +1,16 @@
-#include "desktop.h"
+#include "wlroots.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "ext-data-control-v1.h"
+#include "host.h"
 #include "virtual-keyboard-unstable-v1.h"
 #include "wlr-screencopy-unstable-v1.h"
 #include "wlr-virtual-pointer-unstable-v1.h"
 
-enum { MAX_OUTPUTS = 16, MAX_EVENTS = 64 };
+enum { MAX_OUTPUTS = 16, MAX_DISPLAYS = 10 };
 
 struct desktop desktop;
 
@@ -17,13 +19,6 @@ static struct output {
     uint32_t id;
     char *name;
 } outputs[MAX_OUTPUTS];
-
-static struct event events[MAX_EVENTS];
-static int event_count;
-
-void desktop_push_event(int32_t kind, int32_t first, int32_t second) {
-    if (event_count < MAX_EVENTS) events[event_count++] = (struct event){kind, first, second};
-}
 
 static void output_geometry(void *d, struct wl_output *o, int32_t x, int32_t y, int32_t w, int32_t h, int32_t s,
                             const char *make, const char *model, int32_t t) {}
@@ -91,57 +86,80 @@ static void remove_global(void *data, struct wl_registry *registry, uint32_t id)
 }
 static const struct wl_registry_listener registry_listener = {add_global, remove_global};
 
-void desktop_disconnect(void) {
+static void disconnect(void) {
     if (!desktop.display) return;
-    clipboard_close();
     for (int i = 0; i < MAX_OUTPUTS; i++) free(outputs[i].name);
     wl_display_disconnect(desktop.display);
     memset(outputs, 0, sizeof outputs);
     memset(&desktop, 0, sizeof desktop);
-    event_count = 0;
 }
 
-int32_t desktop_connect(void) {
-    desktop.display = wl_display_connect(NULL);
-    if (!desktop.display) return -1;
+static bool connect_to(const char *display) {
+    desktop.display = wl_display_connect(display);
+    if (!desktop.display) return false;
     desktop.registry = wl_display_get_registry(desktop.display);
     wl_registry_add_listener(desktop.registry, &registry_listener, NULL);
     wl_display_roundtrip(desktop.display);
     wl_display_roundtrip(desktop.display);
-    if (!desktop.seat || !desktop.shm || !desktop.pointer_manager || !desktop.keyboard_manager ||
-        !desktop.screencopy_manager) {
-        desktop_disconnect();
-        return -1;
+    if (desktop.seat && desktop.shm && desktop.pointer_manager && desktop.keyboard_manager &&
+        desktop.screencopy_manager)
+        return true;
+    disconnect();
+    return false;
+}
+
+static struct wl_output *connect_to_output(const char *name) {
+    struct wl_output *output = connect_to(NULL) ? desktop_find_output(name) : NULL;
+    for (int i = 0; !output && i < MAX_DISPLAYS; i++) {
+        char display[16];
+        snprintf(display, sizeof display, "wayland-%d", i);
+        disconnect();
+        if (connect_to(display)) output = desktop_find_output(name);
     }
-    clipboard_open();
-    return 0;
+    return output;
 }
 
-int32_t desktop_fd(void) {
-    return desktop.display ? wl_display_get_fd(desktop.display) : -1;
-}
-
-int32_t desktop_dispatch(void) {
-    return desktop.display ? wl_display_dispatch(desktop.display) : -1;
-}
-
-int32_t desktop_next_event(struct event *out) {
-    if (desktop.display) {
-        wl_display_dispatch_pending(desktop.display);
-        wl_display_flush(desktop.display);
-    }
-    if (event_count == 0) return 0;
-    *out = events[0];
-    memmove(events, events + 1, sizeof *events * (size_t)--event_count);
-    return 1;
-}
-
-struct wl_output *desktop_find_output(const uint8_t *name, size_t len) {
-    wl_display_roundtrip(desktop.display);
-    wl_display_roundtrip(desktop.display);
-    for (int i = 0; i < MAX_OUTPUTS; i++) {
-        const char *candidate = outputs[i].name;
-        if (candidate && strlen(candidate) == len && !memcmp(candidate, name, len)) return outputs[i].proxy;
-    }
+struct wl_output *desktop_find_output(const char *name) {
+    for (int i = 0; i < MAX_OUTPUTS; i++)
+        if (outputs[i].name && !strcmp(outputs[i].name, name)) return outputs[i].proxy;
     return NULL;
 }
+
+static bool start(int width, int height, const char *output_name) {
+    struct wl_output *output = connect_to_output(output_name);
+    if (!output || !input_open(output) || !capture_open(output)) return false;
+    clipboard_open();
+    return true;
+}
+
+static void stop(void) {
+    if (!desktop.display) return;
+    capture_close();
+    input_close();
+    clipboard_close();
+    disconnect();
+}
+
+static int fd(void) {
+    wl_display_dispatch_pending(desktop.display);
+    wl_display_flush(desktop.display);
+    return wl_display_get_fd(desktop.display);
+}
+
+static bool dispatch(void) {
+    return wl_display_dispatch(desktop.display) >= 0;
+}
+
+const struct host wlroots_host = {
+    .start = start,
+    .stop = stop,
+    .fd = fd,
+    .dispatch = dispatch,
+    .frame_taken = capture_request_frame,
+    .move = input_move,
+    .button = input_button,
+    .scroll = input_scroll,
+    .key = input_key,
+    .read_clipboard = clipboard_read,
+    .own_clipboard = clipboard_own,
+};

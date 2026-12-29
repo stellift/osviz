@@ -34,15 +34,15 @@ pub fn ClipboardSync.stop(mut c: ClipboardSync) needs { Io } {
     c.received = []
 }
 
-pub fn ClipboardSync.begin_reading(mut c: ClipboardSync, offer: Event) needs { Io, Clipboard } {
+pub fn ClipboardSync.begin_reading(mut c: ClipboardSync, offer: Event) needs { Io, Host } {
     c.stop()
     let types = zeroed(offer.second.to_u64())
-    if Clipboard.take_types(mut types) < 0 { return }
+    if Host.take_clipboard_types(mut types) < 0 { return }
     let text: Option<str> = try std.text.from_utf8(types)
     let .Some(choice) = choose(text ?? "") else { return }
     c.format = choice.format
     c.is_initial = offer.first != 0
-    c.reader = Clipboard.read(choice.mime_type)
+    c.reader = Host.read_clipboard(choice.mime_type)
 }
 
 pub fn ClipboardSync.continue_reading(mut c: ClipboardSync) -> Option<protocol.ClipboardContent> needs { Io } {
@@ -59,8 +59,8 @@ pub fn ClipboardSync.continue_reading(mut c: ClipboardSync) -> Option<protocol.C
     .Some(content)
 }
 
-pub fn ClipboardSync.receive(mut c: ClipboardSync, content: protocol.ClipboardContent) needs { Clipboard } {
-    if c.memory.remember(content) { Clipboard.store(content.format.tag().to_i32(), content.bytes) }
+pub fn ClipboardSync.receive(mut c: ClipboardSync, content: protocol.ClipboardContent) needs { Host } {
+    if c.memory.remember(content) { Host.store_clipboard(content.format.tag().to_i32(), content.bytes) }
 }
 
 pub fn choose(offered_types: str) -> Option<Choice> {

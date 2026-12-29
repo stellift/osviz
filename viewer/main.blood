@@ -9,6 +9,7 @@ const KEY: i32 = 5
 const FOCUS_LOST: i32 = 6
 const CLOSE_REQUESTED: i32 = 7
 const CLIPBOARD: i32 = 8
+const MONITOR: i32 = 9
 
 @repr(C) @derive(Copy)
 struct Event { kind: i32, first: i32, second: i32 }
@@ -16,7 +17,7 @@ struct Event { kind: i32, first: i32, second: i32 }
 extern service Screen {
     fn init() -> i32 = "viewer_init"
     fn next_event(mut event: Event) = "viewer_next_event"
-    fn open(width: i32, height: i32, title: [u8]) -> i32 = "viewer_open"
+    fn open(width: i32, height: i32, title: [u8]) = "viewer_open"
     fn push_video(bytes: [u8]) = "viewer_push_video"
     fn close() = "viewer_close"
 }
@@ -69,6 +70,7 @@ fn view_until_disconnected() -> u8 needs { Screen, Source, Clipboard, std.sys.St
     let event = Event { kind: 0, first: 0, second: 0 }
     loop {
         Screen.next_event(mut event)
+        if event.kind == CLOSE_REQUESTED { break 0 }
         if event.kind == CLIPBOARD {
             share_clipboard(mut memory, event)
             continue
@@ -103,7 +105,7 @@ fn share_clipboard(mut memory: protocol.ClipboardMemory, event: Event) needs { S
 fn show_pending(mut decoder: protocol.Decoder, mut memory: protocol.ClipboardMemory) needs { Screen, Source, Clipboard } fails { protocol.ProtocolError } {
     while decoder.next()? is .Some(message) {
         match message {
-            .Open { width, height, title } => open(width, height, title),
+            .Open { width, height, title } => Screen.open(width.to_i32(), height.to_i32(), title),
             .Video { bytes } => Screen.push_video(bytes),
             .Closed => Screen.close(),
             .Clipboard { content } => {
@@ -114,10 +116,6 @@ fn show_pending(mut decoder: protocol.Decoder, mut memory: protocol.ClipboardMem
     }
 }
 
-fn open(width: u32, height: u32, title: str) needs { Screen, Source } {
-    if Screen.open(width.to_i32(), height.to_i32(), title) < 0 { send(.GiveBack) }
-}
-
 fn forward(event: Event) needs { Source } {
     let pressed = event.second != 0
     if event.kind == MOVE { send(.Move { x: event.first, y: event.second }) }
@@ -125,7 +123,7 @@ fn forward(event: Event) needs { Source } {
     if event.kind == SCROLL { send(.Scroll { dx: event.first, dy: event.second }) }
     if event.kind == KEY { send(.Key { code: event.first, pressed }) }
     if event.kind == FOCUS_LOST { send(.ReleaseInputs) }
-    if event.kind == CLOSE_REQUESTED { send(.GiveBack) }
+    if event.kind == MONITOR { send(.Connect { width: event.first, height: event.second }) }
 }
 
 fn send(message: protocol.Message) needs { Source } {

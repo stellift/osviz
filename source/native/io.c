@@ -1,15 +1,17 @@
-#define _GNU_SOURCE
 #include <errno.h>
-#include <fcntl.h>
-#include <poll.h>
+#include <glib-unix.h>
 #include <signal.h>
-#include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
+#include "host.h"
+
 enum { MAX_POLLED = 8 };
+
+struct watch {
+    guint source;
+    uint32_t bit;
+    uint32_t *ready;
+};
 
 void io_ignore_hangups(void) {
     signal(SIGPIPE, SIG_IGN);
@@ -17,32 +19,32 @@ void io_ignore_hangups(void) {
 }
 
 void io_set_env(const uint8_t *name, size_t name_len, const uint8_t *value, size_t value_len) {
-    char *n = strndup((const char *)name, name_len);
-    char *v = strndup((const char *)value, value_len);
-    setenv(n, v, 1);
-    free(n);
-    free(v);
+    char *n = g_strndup((const char *)name, name_len);
+    char *v = g_strndup((const char *)value, value_len);
+    g_setenv(n, v, TRUE);
+    g_free(n);
+    g_free(v);
 }
 
-int32_t io_open_fifo(const uint8_t *path, size_t len) {
-    char *p = strndup((const char *)path, len);
-    int fd = -1;
-    struct stat info;
-    if ((mkfifo(p, 0600) == 0 || errno == EEXIST) && lstat(p, &info) == 0 && S_ISFIFO(info.st_mode) &&
-        info.st_uid == getuid())
-        fd = open(p, O_RDWR | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
-    free(p);
-    return fd;
+static gboolean mark_ready(int fd, GIOCondition condition, void *data) {
+    struct watch *watch = data;
+    *watch->ready |= watch->bit;
+    watch->source = 0;
+    return G_SOURCE_REMOVE;
 }
 
 uint32_t io_wait(const int32_t *fds, size_t len) {
-    struct pollfd polled[MAX_POLLED];
+    struct watch watches[MAX_POLLED] = {0};
     uint32_t ready = 0;
     if (len > MAX_POLLED) len = MAX_POLLED;
-    for (size_t i = 0; i < len; i++) polled[i] = (struct pollfd){.fd = fds[i], .events = POLLIN};
-    if (poll(polled, len, -1) < 0) return 0;
+    for (size_t i = 0; i < len; i++) {
+        if (fds[i] < 0) continue;
+        watches[i] = (struct watch){.bit = 1u << i, .ready = &ready};
+        watches[i].source = g_unix_fd_add(fds[i], G_IO_IN | G_IO_HUP | G_IO_ERR, mark_ready, &watches[i]);
+    }
+    while (!ready && !host_has_events()) g_main_context_iteration(NULL, TRUE);
     for (size_t i = 0; i < len; i++)
-        if (polled[i].revents) ready |= 1u << i;
+        if (watches[i].source) g_source_remove(watches[i].source);
     return ready;
 }
 

@@ -1,0 +1,17 @@
+namespace source
+
+test "running compositors are found by their sockets" {
+    let found = detect_compositor("/run/user/1000", ["bus", "sway-ipc.1000.42.sock", "wayland-1"], ["abc"])
+    assert found.len() == 2
+    assert found[0] == .Hyprland { signature: "abc" }
+    assert found[1] == .Sway { socket: "/run/user/1000/sway-ipc.1000.42.sock" }
+    assert detect_compositor("/run/user/1000", ["bus", "wayland-0"], []).is_empty()
+}
+
+test "the added monitor is the one that was not there before" {
+    let before = sway_outputs("[{\"name\":\"DP-1\"}]")
+    let after = sway_outputs("[{\"name\":\"DP-1\"},{\"name\":\"HEADLESS-1\"}]")
+    assert added_name(before, after) == .Some("HEADLESS-1")
+    assert added_name(after, after).is_none()
+    assert sway_outputs("not json").is_empty()
+}
