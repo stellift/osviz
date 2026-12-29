@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Shove a window off the edge of one Linux PC. It turns up on the other.
+  Drag windows from one Linux PC to another.
 </p>
 
 <p align="center">
@@ -21,22 +21,20 @@
 
 ---
 
-Picture a loud tower in the corner with all the RAM, and a quiet laptop whose screen you actually like. With osviz the tower believes the laptop is a monitor. Compile over there, squint over here.
+osviz adds your other PC as an extra monitor. Windows you drag there keep running on the first PC, and you use them with the mouse and keyboard of the second. Clipboard works both ways, images included.
 
-Nothing migrates. The process stays put on the tower; H.264 comes down an SSH pipe while clicks and keystrokes climb back up it. When nothing on screen moves, no video is sent. Copy a screenshot on either side and paste it on the other. Audio, for now, stays home with the tower.
+It all goes through SSH. No audio yet.
 
-Young software, sharp corners.
+This is an early version and it has bugs.
 
 ## Install
-
-Two programs, one per PC. Don't swap them.
 
 | PC | Program |
 | :-- | :-- |
 | Runs the apps, accepts SSH | `osviz-source` |
 | Shows the windows | `osviz-viewer` |
 
-Fetch yours from [releases](https://github.com/stellift/osviz/releases/latest) and hand it to the package manager:
+Download the package from [releases](https://github.com/stellift/osviz/releases/latest) and install it:
 
 ```sh
 sudo pacman -U ./osviz-*.pkg.tar.zst   # Arch
@@ -45,7 +43,7 @@ sudo apt install ./osviz-*.deb         # Debian 13, Ubuntu 26.04
 ```
 
 <details>
-<summary>Void, Gentoo, something odder?</summary>
+<summary>Other distros</summary>
 <br>
 
 ```sh
@@ -53,48 +51,48 @@ curl -fsSLO https://github.com/stellift/osviz/releases/latest/download/install.s
 sh install.sh source   # or viewer
 ```
 
-Checksum first, then a copy into `/usr/local/bin`, then a grumble about whichever libraries you lack. Regrets? `sh install.sh uninstall`.
+Installs to `/usr/local/bin` and lists any missing libraries. To remove: `sh install.sh uninstall`.
 
 </details>
 
-Musl won't do, and neither will a CPU without AVX2. Roughly: x86-64, Haswell or later.
+x86-64 only. Needs glibc and a CPU with AVX2.
 
 ## Use
 
-Sit at the PC with the good screen and type:
+On the PC that will show the windows:
 
 ```sh
 osviz-viewer ssh HOST osviz-source
 ```
 
-An empty desktop appears in a window. `HOST` thinks it just grew a monitor, so walk over and fling something past the edge.
+This opens a window with the new monitor in it. On `HOST`, drag something past the edge of the screen.
 
-<kbd>F11</kbd> fills the screen. Done? Close the viewer: the monitor evaporates and `HOST` gathers up its strays.
+<kbd>F11</kbd> toggles fullscreen. When you close the viewer, the monitor is removed and the windows go back to `HOST`.
 
 ## Where it runs
 
-The viewer gets by on GTK 4 and GStreamer. `osviz-source` is fussier: it needs Wayland and a compositor willing to conjure a monitor with no cable attached.
+`osviz-viewer` runs on any desktop with GTK 4 and GStreamer. `osviz-source` needs Wayland and one of these:
 
-| Source desktop | How | Tried? |
+| Desktop | Uses | Tested |
 | :-- | :-- | :-- |
-| Sway | wlroots protocols | Yes, headless |
-| GNOME | desktop portal | Only against a fake portal |
-| Hyprland | wlroots protocols | Not on a real session |
-| KDE and the rest | desktop portal, if it offers virtual monitors | No |
+| Sway | wlroots protocols | yes, headless only |
+| GNOME | desktop portal | with a mock portal |
+| Hyprland | wlroots protocols | not on a real session |
+| KDE, others | desktop portal, if it offers virtual monitors | no |
 
-Portals ask permission once, on the source PC's own screen, so be near it. Got KDE or a real Hyprland box? Tell me [how it went](https://github.com/stellift/osviz/issues), especially if it blew up.
+The portal asks for permission on the source PC the first time. If you try it on KDE or Hyprland, please [open an issue](https://github.com/stellift/osviz/issues) and say if it worked.
 
 ## Build
 
-[Blood](https://github.com/anomalyco/blood) does the thinking (0.0.22 exactly) and a fair pile of C talks to the system libraries. Bring Clang, pkg-config, wayland-scanner, plus headers for GTK 4, GStreamer, PipeWire, Wayland and xkbcommon.
+Written in [Blood](https://github.com/anomalyco/blood) and C. You need Blood 0.0.22, Clang, pkg-config, wayland-scanner and the headers for GTK 4, GStreamer, PipeWire, Wayland and xkbcommon.
 
 ```sh
 make
 build/osviz-viewer build/osviz-source demo
 ```
 
-That last line needs no second PC. You get an orange square, wandering.
+The demo runs on a single PC.
 
 ## License
 
-[WTFPL](LICENSE). Do what the fuck you want to.
+[WTFPL](LICENSE)
