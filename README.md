@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="osviz" width="720">
+  <img src="assets/logo.png" alt="osviz" width="420">
 </p>
 
 <p align="center">
