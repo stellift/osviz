@@ -6,6 +6,8 @@ The app keeps running on the first machine. This is an early prototype and has n
 
 ## Build
 
+Prebuilt Linux x86-64 binaries are on the [releases page](https://github.com/stellift/osviz/releases).
+
 Needs [Blood](https://github.com/anomalyco/blood) 0.0.22, Clang, wayland-scanner, and the GTK 4, GStreamer, Wayland and xkbcommon headers.
 
 ```sh
@@ -29,3 +31,7 @@ build/osviz-viewer ssh HOST .local/bin/osviz-source
 ```
 
 Press the shortcut, or drag a window to the right edge. Close it to send it back.
+
+## License
+
+[WTFPL](LICENSE)
