@@ -1,0 +1,133 @@
+namespace viewer
+
+const BUFFER_SIZE: u64 = 65536
+const SOURCE_READY: i32 = 1
+const MOVE: i32 = 2
+const BUTTON: i32 = 3
+const SCROLL: i32 = 4
+const KEY: i32 = 5
+const FOCUS_LOST: i32 = 6
+const CLOSE_REQUESTED: i32 = 7
+const CLIPBOARD: i32 = 8
+
+@repr(C) @derive(Copy)
+struct Event { kind: i32, first: i32, second: i32 }
+
+extern service Screen {
+    fn init() -> i32 = "viewer_init"
+    fn next_event(mut event: Event) = "viewer_next_event"
+    fn open(width: i32, height: i32, title: [u8]) -> i32 = "viewer_open"
+    fn push_video(bytes: [u8]) = "viewer_push_video"
+    fn close() = "viewer_close"
+}
+
+extern service Source {
+    fn start(nul_separated_args: [u8]) -> i32 = "source_start"
+    fn read(mut buffer: [u8]) -> i64 = "source_read"
+    fn write(bytes: [u8]) = "source_write"
+    fn stop() = "source_stop"
+}
+
+extern service Clipboard {
+    fn watch() = "clipboard_watch"
+    fn take(mut buffer: [u8]) -> i32 = "clipboard_take"
+    fn store(format: i32, bytes: [u8]) = "clipboard_store"
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    provide { Screen, Source, Clipboard } {
+        let args = std.os.args()
+        if args.is_empty() { return refuse("usage: osviz-viewer ssh HOST osviz-source") }
+        if Screen.init() < 0 { return refuse("no graphical session") }
+        if Source.start(nul_separated(args)) < 0 { return refuse("could not start ${args[0]}") }
+        Clipboard.watch()
+        let status = view_until_disconnected()
+        Screen.close()
+        Source.stop()
+        status
+    }
+}
+
+fn refuse(reason: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("osviz: $reason")
+    1
+}
+
+fn nul_separated(args: Vec<str>) -> std.bytes.Bytes {
+    let joined = std.bytes.Bytes.new()
+    for arg in args {
+        joined.push_str(arg)
+        joined.push_byte(0)
+    }
+    joined
+}
+
+fn view_until_disconnected() -> u8 needs { Screen, Source, Clipboard, std.sys.Stdio } {
+    let decoder = protocol.Decoder.new()
+    let memory = protocol.ClipboardMemory.new()
+    let buffer = zeroed(BUFFER_SIZE)
+    let event = Event { kind: 0, first: 0, second: 0 }
+    loop {
+        Screen.next_event(mut event)
+        if event.kind == CLIPBOARD {
+            share_clipboard(mut memory, event)
+            continue
+        }
+        if event.kind != SOURCE_READY {
+            forward(event)
+            continue
+        }
+        let count = Source.read(mut buffer)
+        if count <= 0 { break 0 }
+        decoder.feed(buffer.view_of()[0..count.to_u64()])
+        try { show_pending(mut decoder, mut memory)? } catch {
+            e => { break refuse("$e") }
+        }
+    }
+}
+
+fn zeroed(size: u64) -> Vec<u8> {
+    let buffer: Vec<u8> = Vec.with_capacity(size)
+    for _ in 0..size { buffer.push(0) }
+    buffer
+}
+
+fn share_clipboard(mut memory: protocol.ClipboardMemory, event: Event) needs { Source, Clipboard } {
+    let .Some(format) = protocol.ClipboardFormat.from_tag(event.first.to_u8()) else { return }
+    let bytes = zeroed(event.second.to_u64())
+    if Clipboard.take(mut bytes) < 0 { return }
+    let content = protocol.ClipboardContent { format, bytes }
+    if content.is_transferable() && memory.remember(content) { send(.Clipboard { content }) }
+}
+
+fn show_pending(mut decoder: protocol.Decoder, mut memory: protocol.ClipboardMemory) needs { Screen, Source, Clipboard } fails { protocol.ProtocolError } {
+    while decoder.next()? is .Some(message) {
+        match message {
+            .Open { width, height, title } => open(width, height, title),
+            .Video { bytes } => Screen.push_video(bytes),
+            .Closed => Screen.close(),
+            .Clipboard { content } => {
+                if memory.remember(content) { Clipboard.store(content.format.tag().to_i32(), content.bytes) }
+            },
+            _ => {}
+        }
+    }
+}
+
+fn open(width: u32, height: u32, title: str) needs { Screen, Source } {
+    if Screen.open(width.to_i32(), height.to_i32(), title) < 0 { send(.GiveBack) }
+}
+
+fn forward(event: Event) needs { Source } {
+    let pressed = event.second != 0
+    if event.kind == MOVE { send(.Move { x: event.first, y: event.second }) }
+    if event.kind == BUTTON { send(.Button { code: event.first, pressed }) }
+    if event.kind == SCROLL { send(.Scroll { dx: event.first, dy: event.second }) }
+    if event.kind == KEY { send(.Key { code: event.first, pressed }) }
+    if event.kind == FOCUS_LOST { send(.ReleaseInputs) }
+    if event.kind == CLOSE_REQUESTED { send(.GiveBack) }
+}
+
+fn send(message: protocol.Message) needs { Source } {
+    Source.write(protocol.encode(message))
+}

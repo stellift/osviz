@@ -1,0 +1,22 @@
+Package {
+    name: "viewer"
+    entry: "viewer.main"
+    deps: [Dep { name: "protocol" }]
+    ffi: Ffi {
+        symbols: ["viewer_*", "source_*", "clipboard_*"]
+        common: Link {
+            c_sources: ["native/window.c", "native/source.c", "native/clipboard.c"]
+            include_dirs: ["native/system/glib", "native/system/graphene"]
+            c_flags: [
+                "-I/usr/include/gtk-4.0",
+                "-I/usr/include/pango-1.0",
+                "-I/usr/include/harfbuzz",
+                "-I/usr/include/gdk-pixbuf-2.0",
+                "-I/usr/include/cairo",
+                "-I/usr/include/graphene-1.0",
+                "-I/usr/include/glib-2.0",
+            ]
+            libs: ["gstreamer-1.0", "gtk-4", "graphene-1.0", "gio-2.0", "gobject-2.0", "glib-2.0"]
+        }
+    }
+}
