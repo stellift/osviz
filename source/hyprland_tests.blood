@@ -1,0 +1,25 @@
+namespace source
+
+test "active window is parsed with an even size" {
+    let w = parse_window("{\"address\":\"0xabc\",\"title\":\"foot\",\"size\":[1281,801],\"workspace\":{\"id\":2,\"name\":\"2\"}}")?
+    assert w == Window { address: "0xabc", title: "foot", workspace: "2", width: 1280, height: 800 }
+}
+
+test "an empty desktop has no active window" {
+    assert (try parse_window("{}")).is_err()
+}
+
+test "edges span all physical monitors and respect scale" {
+    let monitors = parse_monitors("[{\"name\":\"DP-1\",\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,\"scale\":1.0},{\"name\":\"DP-2\",\"x\":1920,\"y\":0,\"width\":3840,\"height\":2160,\"scale\":2.0},{\"name\":\"osviz\",\"x\":10000,\"y\":10000,\"width\":800,\"height\":600,\"scale\":1.0}]")?
+    assert monitors.len() == 2
+    assert is_on_edge(3839, monitors, .Right)
+    assert !is_on_edge(1919, monitors, .Right)
+    assert is_on_edge(0, monitors, .Left)
+    assert !is_on_edge(500, monitors, .Left)
+}
+
+test "named workspaces need a prefix" {
+    assert workspace_selector("3") == "3"
+    assert workspace_selector("web") == "name:web"
+    assert workspace_selector("special:magic") == "special:magic"
+}
