@@ -1,0 +1,221 @@
+namespace source
+
+const STDIN: i32 = 0
+const STDOUT: i32 = 1
+const NO_TIMER: i32 = -1
+const BUFFER_SIZE: u64 = 65536
+const SEND_COMMAND: str = "send\n"
+
+@derive(Copy, Eq)
+enum Backend { Hyprland, Demo }
+
+struct Session {
+    backend: Backend,
+    window: Option<Window>,
+    demo_timer: i32,
+    connected: bool,
+    clipboard: ClipboardSync,
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    provide { Io, Desktop, Input, Capture, Clipboard, Demo } {
+        try {
+            run(std.os.args())?
+            0
+        } catch {
+            HyprlandError { reason } => {
+                std.sys.Stdio.eprintln("osviz: $reason")
+                1
+            }
+        }
+    }
+}
+
+fn run(args: Vec<str>) needs { Native, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { HyprlandError } {
+    let command = if args.is_empty() { "serve" } else { args[0].clone() }
+    if command == "serve" { return serve(.Hyprland)? }
+    if command == "demo" { return serve(.Demo)? }
+    if command == "send" { return request_send()? }
+    if command == "dropped" { return request_send_from_edge(args)? }
+    fail HyprlandError { reason: "usage: osviz-source [serve | demo | send | dropped left|right]" }
+}
+
+fn request_send_from_edge(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { HyprlandError } {
+    let side: Side = if args.len() > 1 && args[1] == "left" { .Left } else { .Right }
+    if cursor_is_on_edge(side)? { request_send()? }
+}
+
+fn request_send() needs { std.sys.Env, std.sys.Fs } fails { HyprlandError } {
+    let path = fifo_path()
+    try {
+        let fifo = std.sys.Fs.open(path, .ReadWriteNoFollow)?
+        defer std.sys.Fs.close_quiet(move fifo)
+        std.sys.Fs.write_all(fifo, SEND_COMMAND)?
+    } catch {
+        std.sys.IoError { .. } => fail HyprlandError { reason: "no viewer is connected" }
+    }
+}
+
+fn fifo_path() -> str needs { std.sys.Env } {
+    let directory = std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"
+    std.path.join(directory, "osviz.fifo")
+}
+
+fn serve(backend: Backend) needs { Native, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { HyprlandError } {
+    Io.ignore_hangups()
+    if backend == .Hyprland { connect_desktop()? }
+    let fifo = Io.open_fifo(fifo_path())
+    if fifo < 0 { fail HyprlandError { reason: "could not create the command fifo" } }
+    let session = Session { backend, window: .None, demo_timer: NO_TIMER, connected: true, clipboard: ClipboardSync.new() }
+    if backend == .Demo { start(mut session) }
+    let decoder = protocol.Decoder.new()
+    let buffer = zeroed(BUFFER_SIZE)
+    while session.connected {
+        handle_desktop_events(mut session)
+        let ready = Io.wait([STDIN, fifo, Desktop.fd(), session.clipboard.reader, session.demo_timer])
+        if ready & 1 != 0 { receive_input(mut session, mut decoder, mut buffer) }
+        if ready & 2 != 0 { receive_command(mut session, fifo, mut buffer) }
+        if ready & 4 != 0 && Desktop.dispatch() < 0 { session.connected = false }
+        if ready & 8 != 0 { forward_clipboard(mut session) }
+        if ready & 16 != 0 { forward_demo_frame(mut session) }
+    }
+    stop(mut session)
+    session.clipboard.stop()
+    Desktop.disconnect()
+}
+
+fn connect_desktop() needs { Io, Desktop, std.sys.Process } fails { HyprlandError } {
+    select_instance()?
+    remove_virtual_output()
+    if Desktop.connect() < 0 { fail HyprlandError { reason: "Hyprland does not offer the required protocols" } }
+}
+
+fn handle_desktop_events(mut s: Session) needs { Native, std.sys.Process } {
+    let event = Event { kind: 0, first: 0, second: 0 }
+    while Desktop.next_event(mut event) != 0 {
+        if event.kind == FRAME { forward_frame(mut s, event.second) }
+        if event.kind == CAPTURE_LOST { finish(mut s) }
+        if event.kind == CLIPBOARD_OFFER { s.clipboard.begin_reading(event) }
+    }
+}
+
+fn receive_command(mut s: Session, fifo: i32, mut buffer: Vec<u8>) needs { Native, std.sys.Process, std.sys.Stdio } {
+    let _ = Io.read(fifo, mut buffer)
+    if s.window.is_none() { start(mut s) }
+}
+
+fn receive_input(mut s: Session, mut decoder: protocol.Decoder, mut buffer: Vec<u8>) needs { Native, std.sys.Process, std.sys.Stdio } {
+    let count = Io.read(STDIN, mut buffer)
+    if count <= 0 {
+        s.connected = false
+        return
+    }
+    decoder.feed(buffer.view_of()[0..count.to_u64()])
+    try {
+        while decoder.next()? is .Some(message) { handle(mut s, message) }
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("osviz: $e")
+            s.connected = false
+        }
+    }
+}
+
+fn handle(mut s: Session, message: protocol.Message) needs { Native, std.sys.Process, std.sys.Stdio } {
+    if message is .GiveBack { return finish(mut s) }
+    if s.backend == .Demo { return log_input(message) }
+    match message {
+        .Move { x, y } => Input.move_to(x, y),
+        .Button { code, pressed } => Input.button(code, state(pressed)),
+        .Scroll { dx, dy } => Input.scroll(dx, dy),
+        .Key { code, pressed } => Input.key(code, state(pressed)),
+        .ReleaseInputs => Input.release_all(),
+        .Clipboard { content } => s.clipboard.receive(content),
+        _ => {}
+    }
+}
+
+fn state(pressed: bool) -> i32 { if pressed { 1 } else { 0 } }
+
+fn log_input(message: protocol.Message) needs { std.sys.Stdio } {
+    match message {
+        .Move { x, y } => std.sys.Stdio.eprintln("move $x $y"),
+        .Button { code, pressed } => std.sys.Stdio.eprintln("button $code $pressed"),
+        .Scroll { dx, dy } => std.sys.Stdio.eprintln("scroll $dx $dy"),
+        .Key { code, pressed } => std.sys.Stdio.eprintln("key $code $pressed"),
+        .ReleaseInputs => std.sys.Stdio.eprintln("release inputs"),
+        _ => {}
+    }
+}
+
+fn start(mut s: Session) needs { Native, std.sys.Process, std.sys.Stdio } {
+    try { begin(mut s)? } catch {
+        HyprlandError { reason } => {
+            std.sys.Stdio.eprintln("osviz: $reason")
+            stop(mut s)
+        }
+    }
+}
+
+fn begin(mut s: Session) needs { Native, std.sys.Process } fails { HyprlandError } {
+    let window = if s.backend == .Demo { demo_window() } else { active_window()? }
+    let opening = protocol.Message.Open {
+        width: window.width.to_u32(),
+        height: window.height.to_u32(),
+        title: window.title.clone(),
+    }
+    s.window = .Some(window.clone())
+    match s.backend {
+        .Hyprland => share_window(window)?,
+        .Demo => s.demo_timer = Demo.start(),
+    }
+    send(mut s, protocol.encode(opening))
+}
+
+fn share_window(window: Window) needs { Native, std.sys.Process } fails { HyprlandError } {
+    detach(window)?
+    if Input.open(VIRTUAL_OUTPUT) < 0 { fail HyprlandError { reason: "virtual input is unavailable" } }
+    if Capture.start(VIRTUAL_OUTPUT) < 0 { fail HyprlandError { reason: "screen capture is unavailable" } }
+}
+
+fn demo_window() -> Window {
+    Window { address: "", title: "osviz demo", workspace: "", width: 1280, height: 720 }
+}
+
+fn forward_frame(mut s: Session, size: i32) needs { Native } {
+    let frame = zeroed(size.to_u64())
+    if Capture.take(mut frame) == 0 { send(mut s, protocol.encode_video(frame)) }
+}
+
+fn forward_demo_frame(mut s: Session) needs { Native, std.sys.Process } {
+    let size = Demo.next_frame(s.demo_timer)
+    if size < 0 { return finish(mut s) }
+    let frame = zeroed(size.to_u64())
+    Demo.take(mut frame)
+    send(mut s, protocol.encode_video(frame))
+}
+
+fn forward_clipboard(mut s: Session) needs { Io } {
+    if s.clipboard.continue_reading() is .Some(content) { send(mut s, protocol.encode(.Clipboard { content })) }
+}
+
+fn send(mut s: Session, bytes: [u8]) needs { Io } {
+    if Io.write(STDOUT, bytes) < 0 { s.connected = false }
+}
+
+fn finish(mut s: Session) needs { Native, std.sys.Process } {
+    if s.window.is_none() { return }
+    stop(mut s)
+    send(mut s, protocol.encode(.Closed))
+}
+
+fn stop(mut s: Session) needs { Native, std.sys.Process } {
+    Io.close(s.demo_timer)
+    s.demo_timer = NO_TIMER
+    Capture.stop()
+    Input.close()
+    if s.backend == .Hyprland {
+        if s.window is .Some(window) { reattach(window) }
+    }
+    s.window = .None
+}
