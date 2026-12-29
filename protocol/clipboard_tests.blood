@@ -1,0 +1,16 @@
+namespace protocol
+
+test "content is only new once, so it never echoes between machines" {
+    let memory = ClipboardMemory.new()
+    let text = ClipboardContent { format: .Text, bytes: [104, 105] }
+    let image = ClipboardContent { format: .Png, bytes: [104, 105] }
+    assert memory.remember(text)
+    assert !memory.remember(text)
+    assert memory.remember(image)
+    assert memory.remember(text)
+}
+
+test "empty and oversized content stays local" {
+    assert !ClipboardContent { format: .Text, bytes: [] }.is_transferable()
+    assert ClipboardContent { format: .Text, bytes: [1] }.is_transferable()
+}

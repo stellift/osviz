@@ -1,0 +1,38 @@
+namespace protocol
+
+@derive(Copy, Eq)
+pub enum ClipboardFormat { Text, Png }
+
+@derive(Eq)
+pub struct ClipboardContent { pub format: ClipboardFormat, pub bytes: Vec<u8> }
+
+pub const MAX_CLIPBOARD_SIZE: u64 = 33554432
+
+pub struct ClipboardMemory { last: Option<ClipboardContent> }
+
+pub fn ClipboardMemory.new() -> ClipboardMemory { ClipboardMemory { last: .None } }
+
+pub fn ClipboardMemory.remember(mut m: ClipboardMemory, content: ClipboardContent) -> bool {
+    if m.last is .Some(known) {
+        if known == content { return false }
+    }
+    m.last = .Some(content.clone())
+    true
+}
+
+pub fn ClipboardContent.is_transferable(c: ClipboardContent) -> bool {
+    !c.bytes.is_empty() && c.bytes.len() <= MAX_CLIPBOARD_SIZE
+}
+
+pub fn ClipboardFormat.tag(f: ClipboardFormat) -> u8 {
+    match f {
+        .Text => 0,
+        .Png => 1,
+    }
+}
+
+pub fn ClipboardFormat.from_tag(tag: u8) -> Option<ClipboardFormat> {
+    if tag == 0 { return .Some(.Text) }
+    if tag == 1 { return .Some(.Png) }
+    .None
+}
