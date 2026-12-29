@@ -1,0 +1,24 @@
+name: osviz-source
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: utils
+maintainer: Stellift <stellift@users.noreply.github.com>
+vendor: Stellift
+homepage: https://github.com/stellift/osviz
+license: WTFPL
+description: Send running Hyprland windows to another machine
+contents:
+  - src: build/osviz-source
+    dst: /usr/bin/osviz-source
+  - src: LICENSE
+    dst: /usr/share/licenses/osviz-source/LICENSE
+overrides:
+  deb:
+    depends: [libc6, libwayland-client0, libxkbcommon0]
+  rpm:
+    depends:
+      - libwayland-client.so.0()(64bit)
+      - libxkbcommon.so.0()(64bit)
+  archlinux:
+    depends: [glibc, wayland, libxkbcommon]

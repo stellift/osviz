@@ -1,0 +1,37 @@
+name: osviz-viewer
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: utils
+maintainer: Stellift <stellift@users.noreply.github.com>
+vendor: Stellift
+homepage: https://github.com/stellift/osviz
+license: WTFPL
+description: Show and control windows sent by osviz-source
+contents:
+  - src: build/osviz-viewer
+    dst: /usr/bin/osviz-viewer
+  - src: LICENSE
+    dst: /usr/share/licenses/osviz-viewer/LICENSE
+overrides:
+  deb:
+    depends:
+      - libc6
+      - libgtk-4-1
+      - libgstreamer1.0-0
+      - gstreamer1.0-plugins-base
+      - gstreamer1.0-plugins-bad
+      - gstreamer1.0-gtk4
+      - openssh-client
+  rpm:
+    depends:
+      - libgtk-4.so.1()(64bit)
+      - libgstreamer-1.0.so.0()(64bit)
+      - gstreamer1(element-appsrc)()(64bit)
+      - gstreamer1(element-videoconvert)()(64bit)
+      - gstreamer1(element-h264parse)()(64bit)
+      - gstreamer1(element-openh264dec)()(64bit)
+      - gstreamer1(element-gtk4paintablesink)()(64bit)
+      - /usr/bin/ssh
+  archlinux:
+    depends: [glibc, gtk4, gstreamer, gst-plugins-base, gst-plugins-bad, gst-plugin-gtk4, openssh]
