@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: fedora:44
+    container: ubuntu:24.04
     timeout-minutes: 20
     defaults:
       run:
@@ -23,7 +23,7 @@ jobs:
       NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
     steps:
       - name: Install packages
-        run: dnf install -y --setopt=install_weak_deps=False clang lld make git tar gzip ShellCheck wayland-devel libxkbcommon-devel gtk4-devel gstreamer1-devel
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl clang lld make git pkg-config shellcheck libwayland-dev libwayland-bin libxkbcommon-dev libgtk-4-dev libgstreamer1.0-dev
 
       - uses: actions/checkout@v7
 
